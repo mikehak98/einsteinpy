@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 import sympy
 
@@ -56,11 +58,14 @@ class RiemannCurvatureTensor(BaseRelativityTensor):
     def from_christoffels(cls, chris, parent_metric=None):
         """
         Get Riemann Tensor calculated from Christoffel Symbols.
-        Reimann Tensor is given as:
+        Riemann Tensor is given as:
 
         .. math::
             R^{t}{}_{s r n}=\\Gamma^{t}{}_{s n, r} - \\Gamma^{t }{}_{s r, n } +
              \\Gamma^{p}{}_{s n}\\Gamma^{t}{}_{p r} - \\Gamma^{p}{}_{s r}\\Gamma^{t}{}_{p n}
+
+        It is antisymmetric in its last two indices, so only the components with
+        :math:`r < n` are computed and the others follow from the sign flip.
 
         Parameters
         ----------
@@ -77,17 +82,18 @@ class RiemannCurvatureTensor(BaseRelativityTensor):
         arr, syms = chris.array(), chris.symbols()
         dims = len(syms)
         riemann_list = (np.zeros(shape=(dims, dims, dims, dims), dtype=int)).tolist()
-        for i in range(dims**4):
-            # t,s,r,n each goes from 0 to (dims-1)
-            # hack for codeclimate. Could be done with 4 nested for loops
-            n = i % dims
-            r = (int(i / dims)) % (dims)
-            s = (int(i / (dims**2))) % (dims)
-            t = (int(i / (dims**3))) % (dims)
-            temp = sympy.diff(arr[t, s, n], syms[r]) - sympy.diff(arr[t, s, r], syms[n])
-            for p in range(dims):
-                temp += arr[p, s, n] * arr[t, p, r] - arr[p, s, r] * arr[t, p, n]
-            riemann_list[t][s][r][n] = sympy.simplify(temp)
+        for t, s in itertools.product(range(dims), repeat=2):
+            # antisymmetric in (r, n): compute r < n, the components with r == n
+            # vanish and the rest follow from the sign flip
+            for r, n in itertools.combinations(range(dims), 2):
+                temp = sympy.diff(arr[t, s, n], syms[r]) - sympy.diff(
+                    arr[t, s, r], syms[n]
+                )
+                for p in range(dims):
+                    temp += arr[p, s, n] * arr[t, p, r] - arr[p, s, r] * arr[t, p, n]
+                value = sympy.simplify(temp)
+                riemann_list[t][s][r][n] = value
+                riemann_list[t][s][n][r] = -value
         if parent_metric is None:
             parent_metric = chris.parent_metric
         return cls(riemann_list, syms, config="ulll", parent_metric=parent_metric)
