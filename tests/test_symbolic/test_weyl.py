@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 import sympy
 from sympy import cos, sin, sinh
@@ -10,6 +12,7 @@ from einsteinpy.symbolic import (
     WeylTensor,
     simplify_sympy_array,
 )
+from einsteinpy.symbolic.predefined import Schwarzschild
 
 
 def spherical_metric():
@@ -99,3 +102,34 @@ def test_weyl_contraction_1st_3rd_indices_zero():
     )
     t0 = sympy.Array(np.zeros(shape=t1.shape, dtype=int))
     assert t1 == t0
+
+
+def test_weyl_has_riemann_symmetries_and_is_traceless():
+    # Schwarzschild has a non-zero Weyl tensor, so these checks are not trivial
+    metric = Schwarzschild(c=1)
+    weyl = WeylTensor.from_metric(metric).tensor()
+    ginv = sympy.Matrix(metric.lower_config().tensor().tolist()).inv()
+    for a, b, c, d in itertools.product(range(4), repeat=4):
+        # antisymmetric in each pair, symmetric under the exchange of the pairs
+        assert weyl[a, b, c, d] == -weyl[b, a, c, d]
+        assert weyl[a, b, c, d] == -weyl[a, b, d, c]
+        assert weyl[a, b, c, d] == weyl[c, d, a, b]
+        # cyclic identity
+        cyclic = weyl[a, b, c, d] + weyl[a, c, d, b] + weyl[a, d, b, c]
+        assert sympy.simplify(cyclic) == 0
+    for b, d in itertools.product(range(4), repeat=2):
+        # the trace over the first and third index vanishes
+        trace = sum(ginv[a, c] * weyl[a, b, c, d] for a in range(4) for c in range(4))
+        assert sympy.simplify(trace) == 0
+
+
+def test_weyl_dim5_conformally_flat():
+    # Unit sphere S^5 in nested angles is conformally flat
+    coords = sympy.symbols("x1:6")
+    entries, factor = [], 1
+    for x in coords:
+        entries.append(factor)
+        factor = factor * sin(x) ** 2
+    metric = MetricTensor(sympy.diag(*entries).tolist(), coords)
+    weyl = WeylTensor.from_metric(metric).arr
+    assert weyl == sympy.Array(np.zeros((5, 5, 5, 5), dtype=int))

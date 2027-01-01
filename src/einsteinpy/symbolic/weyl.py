@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 import sympy
 
@@ -49,7 +51,12 @@ class WeylTensor(BaseRelativityTensor):
     @classmethod
     def from_metric(cls, metric):
         """
-        Get Weyl tensor calculated from a metric tensor
+        Get Weyl tensor calculated from a metric tensor.
+
+        With all indices lowered the Weyl tensor is antisymmetric in each pair of
+        indices and symmetric under the exchange of the two pairs, so only the
+        independent components are computed (21 in four dimensions) and the
+        others follow from these symmetries.
 
         Parameters
         ----------
@@ -73,15 +80,13 @@ class WeylTensor(BaseRelativityTensor):
             dims = g.dims
             # Indexing for resultant Weyl Tensor is iklm
             C = np.zeros(shape=(dims, dims, dims, dims), dtype=int).tolist()
-            for t in range(dims**4):
-                i, k, l, m = (
-                    t % dims,
-                    (int(t / dims)) % (dims),
-                    (int(t / (dims**2))) % (dims),
-                    (int(t / (dims**3))) % (dims),
-                )
-                C[i][k][l][m] = t_riemann_cov[i, k, l, m] + (
-                    (
+            # C_{iklm} = -C_{kilm} = -C_{ikml} = C_{lmik}: it is enough to compute
+            # the components with i < k, l < m and (i, k) <= (l, m)
+            pairs = list(itertools.combinations(range(dims), 2))
+            for (i, k), (l, m) in itertools.combinations_with_replacement(pairs, 2):
+                value = sympy.simplify(
+                    t_riemann_cov[i, k, l, m]
+                    + (
                         (
                             t_ricci[i, m] * g[k, l]
                             - t_ricci[i, l] * g[k, m]
@@ -96,7 +101,18 @@ class WeylTensor(BaseRelativityTensor):
                         / ((dims - 1) * (dims - 2))
                     )
                 )
-            C = sympy.simplify(sympy.Array(C))
+                for a, b, c, d, sign in (
+                    (i, k, l, m, 1),
+                    (k, i, l, m, -1),
+                    (i, k, m, l, -1),
+                    (k, i, m, l, 1),
+                    (l, m, i, k, 1),
+                    (m, l, i, k, -1),
+                    (l, m, k, i, -1),
+                    (m, l, k, i, 1),
+                ):
+                    C[a][b][c][d] = sign * value
+            C = sympy.Array(C)
             return cls(C, metric.syms, config="llll", parent_metric=metric)
         if metric.dims == 3:
             return cls(
